@@ -1,0 +1,168 @@
+name: Fix cache download bug
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fix-cache-min.yml'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Patch index for cache reload
+        run: |
+          set -euo pipefail
+          if ! grep -q 'async function loadModel' index.html; then
+            git show a6ef92cb286900b633096ec5ce25d79b3eeff1ce:index.html > index.html || true
+          fi
+          if ! grep -q 'async function loadModel' index.html; then
+            git show 0651090483e54fd7a2b177c4feaaaad02571dc62:index.html > index.html || true
+          fi
+          python3 <<'PY'
+          from pathlib import Path
+          p = Path('index.html')
+          t = p.read_text(encoding='utf-8')
+          assert 'async function loadModel' in t, 'no loadModel'
+          t = t.replace('@huggingface/transformers@3.7.2', '@huggingface/transformers@4.3.2')
+          start = t.find('function progress(p)')
+          end = t.find('async function describeImage')
+          assert start > 0 and end > start, (start, end)
+          new_block = r'''function progress(p){
+  if(!p)return;
+  const ready=!!localStorage.getItem('blacklizt_model_ready_v1');
+  if(typeof p.progress==='number'){
+    const pct=Math.max(0,Math.min(100,p.progress));
+    $('bar').style.width=pct+'%';
+    const file=p.file?String(p.file).split('/').pop():'';
+    if(file)say('progressText',(ready?'Lendo do cache: ':'Baixando: ')+file+' · '+Math.round(pct)+'%');
+    else say('progressText',(ready?'Restaurando do cache: ':'Carregando modelo: ')+Math.round(pct)+'%');
+  }else if(p.status==='initiate'||p.status==='download'){
+    say('progressText',ready?'Abrindo arquivos do cache…':'Iniciando download…');
+  }else if(p.status==='done'){
+    say('progressText',ready?'Arquivo do cache ok.':'Arquivo baixado.');
+  }else if(p.status==='ready'){
+    say('progressText','Modelo pronto.');
+  }else if(p.status){
+    say('progressText',String(p.status));
+  }
+}
+async function loadModel(){
+  if(generator)return true;
+  if(loading){while(loading)await new Promise(r=>setTimeout(r,200));return!!generator;}
+  loading=true;
+  const fromCache=!!localStorage.getItem('blacklizt_model_ready_v1');
+  $('startBtn').disabled=true;$('loadBtn').disabled=true;
+  say('setupTitle',fromCache?'Restaurando modelo do cache…':'Carregando modelo…');
+  say('setupText',fromCache
+    ?'Os arquivos já estão neste aparelho. Só religando o motor — sem baixar de novo pela internet.'
+    :'Baixando os componentes necessários. Não feche esta página durante a primeira carga.');
+  say('progressText',fromCache?'Abrindo cache local…':'Verificando cache e iniciando download…');
+  if(fromCache)say('notice','Religando modelo do cache (sem baixar de novo)…');
+  try{
+    if(navigator.storage?.persist)try{await navigator.storage.persist()}catch{}
+    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
+    env.useBrowserCache=true;
+    env.useWasmCache=true;
+    env.allowLocalModels=false;
+    const opts={device:null,dtype:'q4'};
+    if(!fromCache)opts.progress_callback=progress;
+    const ua=(navigator.userAgent||'');
+    const isAppleMobile=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    let device=(('gpu'in navigator)&&!isAppleMobile)?'webgpu':'wasm';
+    opts.device=device;
+    try{
+      generator=await pipeline('text-generation',MODEL,opts);
+    }catch(first){
+      if(device==='webgpu'){
+        say(fromCache?'notice':'progressText','WebGPU indisponível; tentando WASM…');
+        device='wasm';
+        opts.device='wasm';
+        generator=await pipeline('text-generation',MODEL,opts);
+      }else throw first;
+    }
+    try{localStorage.setItem('blacklizt_model_ready_v1','1')}catch{}
+    say('setupTitle','BlackLizt está pronta');
+    say('setupText','Modelo carregado neste navegador. As mensagens são processadas localmente.');
+    say('progressText','Pronto para conversar.');
+    $('bar').style.width='100%';
+    $('startBtn').classList.add('hidden');
+    $('send').disabled=false;$('fileBtn').disabled=false;$('cameraBtn').disabled=false;
+    $('prompt').placeholder='Converse com BlackLizt…';
+    $('engineTag').textContent=device==='webgpu'?'WebGPU local':'WASM local';
+    $('sideStatus').textContent='● IA carregada neste aparelho';
+    $('notice').textContent='Modelo em execução local · '+device;
+    $('notice').className='notice good';
+    return true;
+  }catch(e){
+    console.error(e);
+    generator=null;
+    say('setupTitle','Não foi possível carregar');
+    say('setupText','Verifique a conexão e a memória disponível. Em alguns navegadores móveis, o modelo pode não ser compatível.');
+    say('progressText',String(e.message||e).slice(0,220));
+    $('startBtn').disabled=false;$('startBtn').textContent='Tentar novamente';
+    $('notice').textContent='Falha ao inicializar o modelo.';
+    $('notice').className='notice error';
+    return false;
+  }finally{
+    loading=false;$('loadBtn').disabled=false;
+  }
+}
+'''
+          t = t[:start] + new_block + t[end:]
+          t = t.replace("register('./sw.js?v=6'", "register('./sw.js?v=7'")
+          t = t.replace("register('./sw.js?v=5'", "register('./sw.js?v=7'")
+          t = t.replace("register('./sw.js?v=4'", "register('./sw.js?v=7'")
+          if "Modelo já baixado neste aparelho" not in t:
+              boot = (
+                  "if(localStorage.getItem('blacklizt_model_ready_v1')){"
+                  "say('setupTitle','Modelo já baixado neste aparelho');"
+                  "say('setupText','Arquivos no cache deste navegador. Toque em «Usar modelo do cache» ou envie uma mensagem — não baixa de novo.');"
+                  "say('progressText','Cache local disponível.');$('bar').style.width='100%';"
+                  "$('startBtn').textContent='Usar modelo do cache';"
+                  "$('send').disabled=false;"
+                  "$('sideStatus').textContent='● Modelo em cache neste aparelho';"
+                  "say('notice','Modelo já baixado. Pode enviar mensagens.');$('notice').className='notice good'}"
+              )
+              t = t.replace(
+                  "if(chats.length)active=chats[0].id;else fresh();render();",
+                  "if(chats.length)active=chats[0].id;else fresh();render();" + boot,
+                  1,
+              )
+          p.write_text(t, encoding='utf-8')
+          assert '4.3.2' in t
+          assert 'if(!fromCache)opts.progress_callback=progress' in t
+          assert 'FULL_SCRIPT' not in t
+          print('patched', len(t))
+          PY
+          cat > sw.js <<'SW'
+const CACHE='blacklizt-shell-v7';
+const SHELL=['./','./index.html'];
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});
+SW
+      - name: Commit
+        run: |
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git add index.html sw.js
+          git commit -m "Fix: skip progress_callback on cache reload (stops double download); transformers 4.3.2; SW v7" || echo nochange
+          git push
+      - uses: actions/configure-pages@v5
+      - name: Package
+        run: |
+          mkdir -p _site && cp index.html sw.js _site/
+          grep -q 'async function loadModel' _site/index.html
+          grep -q '4.3.2' _site/index.html
+          grep -q 'if(!fromCache)opts.progress_callback' _site/index.html
+          wc -c _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
