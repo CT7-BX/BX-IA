@@ -24,12 +24,12 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import pathlib, re
+          import os, pathlib, re
           html = pathlib.Path("index.html").read_text(encoding="utf-8")
           match = re.search(r"<script>(.*?)</script>", html, re.S)
           if not match:
               raise SystemExit("Script da interface não encontrado")
-          pathlib.Path("$RUNNER_TEMP/blacklizt-ui.js").write_text(match.group(1), encoding="utf-8")
+          pathlib.Path(os.environ["RUNNER_TEMP"], "blacklizt-ui.js").write_text(match.group(1), encoding="utf-8")
           PY
           node --check "$RUNNER_TEMP/blacklizt-ui.js"
       - name: Unit tests
