@@ -1,0 +1,44 @@
+name: Restore index.html
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/restore-index.yml'
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore index from known good commit
+        run: |
+          set -euo pipefail
+          git checkout 64ef9c0dacb000d71e8f7a3f1b5cd738c476857b -- index.html
+          # Apply response extraction fix
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('index.html')
+          t = p.read_text(encoding='utf-8')
+          old = "const result=await generator(history,{max_new_tokens:420,temperature:.7,do_sample:true});let answer=result?.[0]?.generated_text;if(Array.isArray(answer))answer=answer.at(-1)?.content||'';if(typeof answer!=='string')answer=String(answer||'Não consegui gerar uma resposta.');target.textContent=answer.trim();c.messages.push({role:'assistant',content:answer.trim()});"
+          new = "const result=await generator(history,{max_new_tokens:420,temperature:.7,do_sample:true,return_full_text:false});let answer=result?.[0]?.generated_text;if(Array.isArray(answer)){const lastAsst=[...answer].reverse().find(m=>m&&m.role==='assistant');answer=lastAsst?.content??answer.at(-1)?.content??'';}if(typeof answer!=='string')answer=String(answer||'Não consegui gerar uma resposta.');answer=answer.trim();const lastUser=value.trim();if(lastUser&&answer.startsWith(lastUser))answer=answer.slice(lastUser.length).trim();if(answer.startswith('assistant:') if False else answer.startswith('assistant:') or answer.startswith('Assistant:')): pass\n"
+          # simpler replace
+          old2 = old
+          new2 = "const result=await generator(history,{max_new_tokens:420,temperature:.7,do_sample:true,return_full_text:false});let answer=result?.[0]?.generated_text;if(Array.isArray(answer)){const lastAsst=[...answer].reverse().find(m=>m&&m.role==='assistant');answer=lastAsst?.content??answer.at(-1)?.content??'';}if(typeof answer!=='string')answer=String(answer||'Não consegui gerar uma resposta.');answer=answer.trim();const lastUser=value.trim();if(lastUser&&answer.startsWith(lastUser))answer=answer.slice(lastUser.length).trim();if(answer.startsWith('assistant:')||answer.startsWith('Assistant:'))answer=answer.slice(10).trim();if(!answer)answer='Não consegui gerar uma resposta.';target.textContent=answer;c.messages.push({role:'assistant',content:answer});"
+          if old2 not in t:
+              raise SystemExit('pattern not found in index.html')
+          p.write_text(t.replace(old2, new2, 1), encoding='utf-8')
+          print('patched ok')
+          PY
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Restore index.html with safer response extraction" || echo "no changes"
+          git push
+      - name: Remove this temporary workflow
+        run: |
+          git rm .github/workflows/restore-index.yml
+          git commit -m "Remove temporary restore-index workflow" || true
+          git push || true
