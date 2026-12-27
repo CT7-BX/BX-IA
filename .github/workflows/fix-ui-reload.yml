@@ -1,0 +1,119 @@
+name: Fix UI model reload
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fix-ui-reload.yml'
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Start from last known full index
+        run: |
+          set -euo pipefail
+          if ! grep -q 'async function loadModel' index.html; then
+            git show 69ee15b159cb91525eefc2824b03dd6354bc4f15:index.html > index.html || \
+            git show 64ef9c0dacb000d71e8f7a3f1b5cd738c476857b:index.html > index.html
+          fi
+          grep -q 'async function loadModel' index.html
+      - name: Apply cache-aware load and generation UX patches
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          p = Path('index.html')
+          t = p.read_text(encoding='utf-8')
+          # 1) MODEL_FLAG + transformers singleton after MODEL const
+          if 'blacklizt_model_ready_v1' not in t:
+              t = t.replace(
+                  "const MODEL='onnx-community/Qwen2.5-0.5B-Instruct';",
+                  "const MODEL='onnx-community/Qwen2.5-0.5B-Instruct';\nconst MODEL_FLAG='blacklizt_model_ready_v1';",
+                  1,
+              )
+              t = t.replace(
+                  'let generator=null,captioner=null,loading=false,busy=false,chats=[],active=null,attachments=[];',
+                  'let generator=null,captioner=null,loading=false,busy=false,chats=[],active=null,attachments=[];\nlet transformersMod=null;',
+                  1,
+              )
+          # 2) Replace progress + loadModel + describeImage + send blocks by markers
+          def replace_fn(src, start_marker, end_marker, new_body):
+              i = src.find(start_marker)
+              if i < 0:
+                  raise SystemExit('missing '+start_marker)
+              j = src.find(end_marker, i + len(start_marker))
+              if j < 0:
+                  raise SystemExit('missing end for '+start_marker)
+              return src[:i] + new_body + src[j:]
+
+          progress_and_load = r'''function wasModelReady(){try{return !!JSON.parse(localStorage.getItem(MODEL_FLAG)||'null')}catch{return false}}
+function markModelReady(device){try{localStorage.setItem(MODEL_FLAG,JSON.stringify({at:Date.now(),device:device||'unknown'}))}catch{};$('startBtn').classList.add('hidden');$('send').disabled=false;$('fileBtn').disabled=false;$('cameraBtn').disabled=false;$('prompt').placeholder='Converse com BlackLizt…';$('engineTag').textContent=device==='webgpu'?'WebGPU local':(device==='wasm'?'WASM local':'Modelo local');$('sideStatus').textContent='● IA carregada neste aparelho';say('setupTitle','BlackLizt está pronta');say('setupText','Modelo disponível neste navegador. As mensagens são processadas localmente.');say('progressText','Pronto para conversar.');$('bar').style.width='100%'}
+function setNotice(msg,kind){say('notice',msg);$('notice').className='notice'+(kind?(' '+kind):'')}
+function progress(p){if(!p)return;if(typeof p.progress==='number'&&p.status==='progress'){const pct=Math.max(0,Math.min(100,p.progress));$('bar').style.width=pct+'%';const name=p.file?String(p.file).split('/').pop():'arquivo';say('progressText','Baixando '+name+' · '+Math.round(pct)+'%');return}if(p.status==='done'||p.status==='ready'){say('progressText','Arquivos prontos, inicializando…');return}if(p.status==='initiate'||p.status==='download'){say('progressText',p.status==='download'?'Iniciando download dos pesos…':'Preparando componentes…')}}
+async function getTransformers(){if(transformersMod)return transformersMod;transformersMod=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');const {env}=transformersMod;env.useBrowserCache=true;env.allowLocalModels=false;return transformersMod}
+async function loadModel(opts={}){const quiet=!!opts.quiet;if(generator)return generator;if(loading){while(loading)await new Promise(r=>setTimeout(r,200));return generator}loading=true;$('startBtn').disabled=true;$('loadBtn').disabled=true;const fromCache=wasModelReady();if(!quiet){say('setupTitle',fromCache?'Iniciando modelo (cache)…':'Carregando modelo…');say('setupText',fromCache?'Os pesos já foram baixados neste aparelho. Só estamos religando o motor.':'Baixando os componentes necessários. Não feche esta página durante a primeira carga.');say('progressText',fromCache?'Lendo cache local…':'Verificando cache e preparando download…')}else{setNotice(fromCache?'Religando o modelo a partir do cache local…':'Carregando modelo…')}let device='webgpu';try{if(navigator.storage?.persist)await navigator.storage.persist();const {pipeline}=await getTransformers();try{if(!('gpu'in navigator))device='wasm';generator=await pipeline('text-generation',MODEL,{device,dtype:'q4',progress_callback:quiet?undefined:progress})}catch(first){if(device==='webgpu'){if(!quiet)say('progressText','WebGPU indisponível; tentando WASM…');device='wasm';generator=await pipeline('text-generation',MODEL,{device:'wasm',dtype:'q4',progress_callback:quiet?undefined:progress})}else throw first}markModelReady(device);setNotice('Modelo em execução local · '+device,'good');return generator}catch(e){console.error(e);generator=null;say('setupTitle','Não foi possível carregar');say('setupText','Verifique a conexão e a memória disponível. Em alguns navegadores móveis o modelo pode não caber.');say('progressText',String(e.message||e).slice(0,220));$('startBtn').disabled=false;$('startBtn').textContent='Tentar novamente';$('startBtn').classList.remove('hidden');setNotice('Falha ao inicializar o modelo.','error');return null}finally{loading=false;$('loadBtn').disabled=false}}
+'''
+
+          t = replace_fn(t, 'function progress(p)', 'async function describeImage', progress_and_load)
+
+          describe = r'''async function describeImage(file){if(!captioner){setNotice('Primeira foto: baixando modelo de legenda (separado do chat)…');const {pipeline}=await getTransformers();captioner=await pipeline('image-to-text','Xenova/vit-gpt2-image-captioning',{progress_callback:p=>{if(p?.status==='progress'&&typeof p.progress==='number')setNotice('Modelo de legenda: '+Math.round(p.progress)+'%')}})}const url=URL.createObjectURL(file);try{const out=await captioner(url,{max_new_tokens:80});return out?.[0]?.generated_text||'Imagem anexada, mas não foi possível gerar descrição.'}finally{URL.revokeObjectURL(url)}}
+'''
+          t = replace_fn(t, 'async function describeImage', 'async function readAttachment', describe)
+
+          send = r'''async function send(text){if(busy||(!text.trim()&&!attachments.length))return;if(!generator){setNotice(wasModelReady()?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo antes de enviar…');await loadModel({quiet:true});if(!generator){$('prompt').value=text;return}}const c=current()||(fresh(),current());let value=text.trim();const chosen=attachments.slice();attachments=[];renderAttachments();busy=true;$('send').disabled=true;if(chosen.length){setNotice('Lendo '+chosen.length+' anexo(s) localmente…');for(const file of chosen){try{value+=(value?'\n\n':'')+'[Anexo] '+await readAttachment(file)}catch(err){value+='\n[Não foi possível ler '+file.name+': '+err.message+']'}}}if(!value.trim())value='Analise os anexos enviados.';if(!c.messages.length)c.title=value.slice(0,40);c.messages.push({role:'user',content:value});save();render();const target=addMessage('assistant','…');setNotice('Gerando resposta no seu dispositivo (sem novo download)…');try{const system='Você é BlackLizt, uma IA útil, clara e cuidadosa. Responda em português brasileiro, salvo se o usuário pedir outro idioma.'+(memory?'\n\nMemória e preferências do usuário (use apenas quando relevante):\n'+memory:'');const history=[{role:'system',content:system},...c.messages.slice(-12)];const result=await generator(history,{max_new_tokens:420,temperature:.7,do_sample:true,return_full_text:false});let answer=result?.[0]?.generated_text;if(Array.isArray(answer)){const lastAsst=[...answer].reverse().find(m=>m&&m.role==='assistant');answer=lastAsst?.content??answer.at(-1)?.content??''}if(typeof answer!=='string')answer=String(answer||'');answer=answer.trim();const lastUser=value.trim();if(lastUser&&answer.startsWith(lastUser))answer=answer.slice(lastUser.length).trim();answer=answer.replace(/^(assistant|Assistant|BlackLizt)\s*:\s*/,'');if(!answer)answer='Não consegui gerar uma resposta.';target.textContent=answer;c.messages.push({role:'assistant',content:answer});save();setNotice('Resposta gerada localmente.','good')}catch(e){console.error(e);target.textContent='Erro ao gerar resposta: '+(e.message||e);setNotice('Erro na geração. Tente de novo.','error');if(String(e.message||e).toLowerCase().includes('webgpu')||String(e.message||e).toLowerCase().includes('device'))generator=null}finally{busy=false;$('send').disabled=false;$('content').scrollTop=$('content').scrollHeight}}
+'''
+          t = replace_fn(t, 'async function send', "$('startBtn')", send)
+
+          # wire buttons to loadModel({quiet:false})
+          t = t.replace("$('startBtn').onclick=loadModel;$('loadBtn').onclick=loadModel;", "$('startBtn').onclick=()=>loadModel({quiet:false});$('loadBtn').onclick=()=>loadModel({quiet:false});", 1)
+
+          # boot UI if cache known
+          boot = """if(wasModelReady()){say('setupTitle','Modelo já baixado neste aparelho');say('setupText','Não precisa baixar de novo. Toque em “Usar modelo do cache” ou envie uma mensagem.');say('progressText','Cache local disponível.');$('bar').style.width='100%';$('startBtn').textContent='Usar modelo do cache';$('startBtn').classList.remove('hidden');$('send').disabled=false;$('prompt').placeholder='Escreva e envie — o modelo liga do cache se precisar…';$('sideStatus').textContent='● Modelo em cache neste aparelho';setNotice('Modelo já baixado. Envie uma mensagem ou toque em “Usar modelo do cache”.','good')}\n"""
+          if 'wasModelReady()' not in t[t.find('render();'):t.find('render();')+800]:
+              t = t.replace(
+                  "if(chats.length)active=chats[0].id;else fresh();render();",
+                  "if(chats.length)active=chats[0].id;else fresh();render();\n"+boot,
+                  1,
+              )
+
+          t = t.replace("register('./sw.js?v=4'", "register('./sw.js?v=5'")
+          t = t.replace("register('./sw.js'", "register('./sw.js?v=5'")
+
+          p.write_text(t, encoding='utf-8')
+          assert 'blacklizt_model_ready_v1' in t
+          assert 'Religando modelo do cache' in t
+          assert 'FULL_SCRIPT_PLACEHOLDER' not in t
+          print('patched', len(t))
+          PY
+      - name: Bump SW
+        run: |
+          cat > sw.js <<'SW'
+          const CACHE='blacklizt-shell-v5';
+          const SHELL=['./','./index.html'];
+          self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
+          self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+          self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});
+          SW
+      - name: Commit
+        run: |
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git add index.html sw.js
+          git diff --cached --quiet || git commit -m "Fix model re-download UX: cache-aware load and generation notices"
+          git push || true
+      - uses: actions/configure-pages@v5
+      - name: Package
+        run: |
+          mkdir -p _site && cp index.html sw.js _site/
+          grep -q 'Religando modelo do cache' _site/index.html
+          grep -q 'async function loadModel' _site/index.html
+          wc -c _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
