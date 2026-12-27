@@ -119,6 +119,7 @@ jobs:
             else
               rm -f memory.md
             fi
+            gh auth setup-git
             git fetch origin "$DEFAULT_BRANCH"
             git switch "$DEFAULT_BRANCH"
             cp "$RUNNER_TEMP/memory-new.md" memory.md
