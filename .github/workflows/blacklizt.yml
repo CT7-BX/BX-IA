@@ -1,0 +1,173 @@
+name: BlackLizt Agent
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: blacklizt-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    if: >-
+      !endsWith(github.actor, '[bot]') &&
+      github.event.sender.type != 'Bot' &&
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.issue.title, 'agente:') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+        github.event_name == 'issues' && github.event.issue.author_association || github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout sem persistir credenciais
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Preparar contexto confiável
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const allowed = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const association = context.eventName === "issues"
+              ? issue.author_association : context.payload.comment.author_association;
+            if (!issue || issue.pull_request || !issue.title.startsWith("agente:") ||
+                !allowed.has(association) || context.actor.endsWith("[bot]")) {
+              core.setFailed("Issue não autorizada."); return;
+            }
+            const { data } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: issue.number, per_page: 100
+            });
+            const comments = data.filter(c =>
+              allowed.has(c.author_association) && c.user?.type !== "Bot"
+            ).map(c => ({author:c.user?.login || "unknown", body:c.body || ""}));
+            const task = "Execute a solicitação no repositório, sem fazer perguntas.\n\nTítulo:\n" +
+              issue.title + "\n\nDescrição:\n" + (issue.body || "") +
+              "\n\nComentários confiáveis:\n" + JSON.stringify(comments);
+            require("fs").writeFileSync(process.env.RUNNER_TEMP + "/blacklizt-task.txt", task, {mode:0o600});
+
+      - name: Instalar Ollama e modelo
+        shell: bash
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &)
+          for i in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:11434/api/tags >/dev/null && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen2.5:1.5b
+
+      - name: Executar agente sem token
+        id: agent_run
+        continue-on-error: true
+        env:
+          BLACKLIZT_MODEL: qwen2.5:1.5b
+          OLLAMA_URL: http://127.0.0.1:11434/api/chat
+        run: |
+          set -euo pipefail
+          export BLACKLIZT_TASK="$(cat "$RUNNER_TEMP/blacklizt-task.txt")"
+          curl -fsS http://127.0.0.1:11434/api/chat \
+            -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$BLACKLIZT_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}],\"stream\":false}" \
+            >/dev/null || true
+          python3 blacklizt_local.py 2>&1 | tee "$RUNNER_TEMP/agent-output.txt"
+
+      - name: Comentar falha do agente
+        if: steps.agent_run.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAIL="$(tail -n 40 "$RUNNER_TEMP/agent-output.txt" 2>/dev/null || echo '(sem saída capturada)')"
+          BODY=$(printf 'BlackLizt **falhou** ao executar a tarefa.\n\nLogs: %s\n\n```\n%s\n```\n' "$RUN_URL" "$TAIL")
+          gh issue comment "$ISSUE_NUMBER" --body "$BODY"
+          exit 1
+
+      - name: Criar branch com alterações
+        id: changes
+        if: steps.agent_run.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="blacklizt/issue-${ISSUE_NUMBER}-run-${GITHUB_RUN_ID}"
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A -- . ':!memory.md'
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "BlackLizt: issue #${ISSUE_NUMBER}"
+            gh auth setup-git
+            git push origin "$BRANCH"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Atualizar memory.md na branch padrão
+        if: steps.agent_run.outcome == 'success' && hashFiles('memory.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git cat-file -e "HEAD:memory.md" 2>/dev/null; then
+            git show "HEAD:memory.md" > "$RUNNER_TEMP/memory-before.md"
+          else
+            : > "$RUNNER_TEMP/memory-before.md"
+          fi
+          if ! cmp -s memory.md "$RUNNER_TEMP/memory-before.md"; then
+            cp memory.md "$RUNNER_TEMP/memory-new.md"
+            if git ls-files --error-unmatch memory.md >/dev/null 2>&1; then
+              git restore --worktree -- memory.md
+            else
+              rm -f memory.md
+            fi
+            gh auth setup-git
+            git fetch origin "$DEFAULT_BRANCH"
+            git switch "$DEFAULT_BRANCH"
+            cp "$RUNNER_TEMP/memory-new.md" memory.md
+            git add memory.md
+            git commit -m "BlackLizt: memória da issue #${ISSUE_NUMBER}"
+            gh auth setup-git
+            git push origin "$DEFAULT_BRANCH"
+          fi
+
+      - name: Abrir PR e responder na Issue
+        if: steps.agent_run.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          BRANCH: ${{ steps.changes.outputs.branch }}
+          HAS_CHANGES: ${{ steps.changes.outputs.has_changes }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$HAS_CHANGES" = "true" ]; then
+            URL="$(gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH" \
+              --title "BlackLizt: Issue #${ISSUE_NUMBER}" \
+              --body "Alterações geradas pelo BlackLizt. Revise antes de integrar.")"
+            gh issue comment "$ISSUE_NUMBER" --body "Tarefa concluída. Pull request: $URL"
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "BlackLizt terminou sem alterações para propor. Consulte os logs da execução."
+          fi
