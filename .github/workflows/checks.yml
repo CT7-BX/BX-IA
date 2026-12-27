@@ -26,7 +26,7 @@ jobs:
           python - <<'PY'
           import os, pathlib, re
           html = pathlib.Path("index.html").read_text(encoding="utf-8")
-          match = re.search(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.S)
+          match = re.search(r"<script[^>]*>(.*?)</script>", html, re.S)
           if not match:
               raise SystemExit("Script da interface não encontrado")
           pathlib.Path(os.environ["RUNNER_TEMP"], "blacklizt-ui.mjs").write_text(match.group(1), encoding="utf-8")
