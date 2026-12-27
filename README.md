@@ -10,14 +10,14 @@ IA de código aberto executada no navegador, sem chave de API paga. O modelo é 
 
 ## Capacidades atuais
 
-- Modelos Qwen2.5 0.5B e 1.5B via Transformers.js.
+- Modelos Qwen2.5 0.5B e 1.5B via Transformers.js; o 0.5B prioriza velocidade e o 1.5B oferece mais capacidade, com maior custo de memória.
 - WebGPU quando disponível e fallback WASM.
 - Pesquisa pública em Wikipédia, Stack Overflow, GitHub e DuckDuckGo Instant Answer.
 - Histórico e memória no armazenamento local do navegador.
 - Anexos de texto, imagens (descrição por modelo separado), PDF, DOCX e XLSX.
 - Exportação/importação de backup.
 - Limpeza de cache do modelo e reinstalação.
-- Painel local para ajustar modelo, tamanho de geração, temperatura, contexto e instruções do sistema.
+- Painel local para ajustar modelo, tamanho de geração, temperatura, contexto e instruções do sistema.\n- Base de conhecimento local: até 20 documentos de texto, 150 KB por arquivo e aproximadamente 1 MB combinado; o chat seleciona até cinco documentos relevantes por pergunta, com limite de contexto para reduzir a lentidão.
 - Verificação de commits e atualização do service worker.
 
 ## Painel Owner/Staff
@@ -28,7 +28,7 @@ Abra `admin.html` pelo link acima. O painel ajusta as configurações guardadas 
 
 ## Tamanho das respostas
 
-O limite fixo anterior de 384 tokens foi removido. O padrão agora é 1024 tokens, ajustável no painel até 8192. Isso não significa geração ilimitada: cada modelo tem uma janela de contexto e o navegador tem memória finita. Aumentar o tamanho pode deixar o aparelho lento, consumir muita memória ou interromper a geração. O modelo local também pode ter menor qualidade de raciocínio que modelos grandes hospedados.
+O limite fixo anterior de 384 tokens foi removido. O padrão agora é 1024 tokens, ajustável no painel até 8192. Isso não significa geração ilimitada: cada modelo tem uma janela de contexto e o navegador tem memória finita. Aumentar o tamanho pode deixar o aparelho lento, consumir muita memória ou interromper a geração. O modelo local também pode ter menor qualidade de raciocínio que modelos grandes hospedados. A seleção de documentos relevantes e o contexto mais curto reduzem o trabalho por resposta; a geração não é transmitida em streaming e o tempo real ainda depende do hardware.
 
 O painel permite ajustar:
 - modelo local;
