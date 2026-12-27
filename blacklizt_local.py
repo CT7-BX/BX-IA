@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 MODEL = os.environ.get("BLACKLIZT_MODEL", "qwen3:8b")
 MAX_READ, MAX_MEMORY, MAX_ROUNDS, TIMEOUT = 200 * 1024, 6000, 25, 120
-NUM_CTX = int(os.environ.get("BLACKLIZT_NUM_CTX", "8192"))
+NUM_CTX = int(os.environ.get("BLACKLIZT_NUM_CTX", "16384"))
 MODEL_TIMEOUT = int(os.environ.get("BLACKLIZT_MODEL_TIMEOUT", "300"))
 
 def request(url, data=None, headers=None, timeout=30):
