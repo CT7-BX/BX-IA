@@ -19,6 +19,7 @@ jobs:
   agent:
     if: >-
       !endsWith(github.actor, '[bot]') &&
+      github.event.sender.type != 'Bot' &&
       github.event.issue.pull_request == null &&
       startsWith(github.event.issue.title, 'agente:') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
@@ -83,7 +84,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BRANCH="blacklizt/issue-${ISSUE_NUMBER}"
+          BRANCH="blacklizt/issue-${ISSUE_NUMBER}-run-${GITHUB_RUN_ID}"
           git config user.name "blacklizt[bot]"
           git config user.email "blacklizt[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
