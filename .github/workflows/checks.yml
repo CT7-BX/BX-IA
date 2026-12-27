@@ -35,6 +35,6 @@ jobs:
           PY
           node --check "$RUNNER_TEMP/index.html.mjs"
           node --check "$RUNNER_TEMP/admin.html.mjs"
-          node --check "$RUNNER_TEMP/web_search.mjs"
+          node --check "$RUNNER_TEMP/web_search.mjs"\n          node --input-type=module --check < blacklizt_diagnostics.js
       - name: Unit tests
         run: python -m unittest discover -s tests -v
