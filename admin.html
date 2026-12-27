@@ -38,5 +38,32 @@ $('check').onclick=async()=>{const s=$('updateStatus');s.textContent='Consultand
 async function deepClean(){const removed=[];for(const key of await caches.keys()){if(/transformers|huggingface|onnx|model|blacklizt-shell-/i.test(key)){if(await caches.delete(key))removed.push('cache:'+key)}}if('indexedDB'in window){let names=[];try{if(indexedDB.databases)names=(await indexedDB.databases()).map(x=>x.name).filter(Boolean)}catch{}if(!names.length)names=['transformers-cache','transformers','onnxruntime','huggingface'];for(const name of names){if(!/transformers|huggingface|onnx|model/i.test(name))continue;await new Promise(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve()}};try{const req=indexedDB.deleteDatabase(name);req.onsuccess=finish;req.onerror=finish;req.onblocked=()=>setTimeout(finish,1200)}catch{finish()}});removed.push('db:'+name)}}for(const key of Object.keys(localStorage)){if(key==='blacklizt_model_ready_v1'||key.startsWith('blacklizt_model_ready_v1:'))localStorage.removeItem(key)}if('serviceWorker'in navigator){for(const reg of await navigator.serviceWorker.getRegistrations())await reg.unregister()}return removed}
 $('deepClean').onclick=async()=>{if(!confirm('Fazer limpeza profunda do aplicativo e do modelo? Isso remove os caches e reinstala o service worker. Conversas e memória local serão preservadas.'))return;const s=$('updateStatus'),b=$('deepClean');b.disabled=true;s.textContent='Removendo caches do modelo, arquivos antigos e service worker…';try{const removed=await deepClean();s.textContent='Limpeza concluída. Itens removidos: '+(removed.join(', ')||'nenhum cache antigo encontrado')+'. Recarregando a versão limpa…';s.className='status ok';setTimeout(()=>location.replace('./?reinstall='+Date.now()),500)}catch(e){s.textContent='Limpeza incompleta: '+e.message;s.className='status warn';b.disabled=false}};
 $('refresh').onclick=async()=>{const s=$('updateStatus');s.textContent='Atualizando service worker e recarregando…';try{if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations();for(const reg of regs){await reg.update();if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'})}}for(const k of await caches.keys())if(k.startsWith('blacklizt-shell-'))await caches.delete(k);location.href='./?refresh='+Date.now()}catch(e){s.textContent='Atualização falhou: '+e.message;s.className='status warn'}};
+
+const OWNER_PIN_HASH='134c4b681a132e3a0aeaaf0d414b395eb8a56f0f108231ae065e2f2091b8f72e';
+const OWNER_SESSION_KEY='blacklizt_owner_unlocked_v1';
+function unlockOwner(){document.body.classList.remove('locked');$('ownerGate').hidden=true}
+if(sessionStorage.getItem(OWNER_SESSION_KEY)==='1')unlockOwner();
+$('gateForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const input=$('gatePin'),status=$('gateStatus'),button=$('gateForm').querySelector('button');
+  const value=input.value.trim();
+  if(!value){status.textContent='Digite a senha.';return}
+  button.disabled=true;status.textContent='Verificando…';
+  try{
+    const bytes=new TextEncoder().encode(value);
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hash===OWNER_PIN_HASH){
+      sessionStorage.setItem(OWNER_SESSION_KEY,'1');
+      status.textContent='Acesso liberado.';
+      unlockOwner();
+    }else{
+      status.textContent='Senha incorreta. Confira e tente novamente.';
+      input.value='';input.focus();
+    }
+  }catch(error){status.textContent='Não foi possível validar a senha neste navegador. Atualize a página e tente novamente.'}
+  finally{button.disabled=false}
+});
+
 load();
 </script></body></html>
