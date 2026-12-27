@@ -14,15 +14,15 @@ Se o site ainda não abrir, confira a aba Actions e aguarde o workflow de public
 
 - Interface estática publicada pelo GitHub Pages.
 - Inferência no dispositivo usando Transformers.js e ONNX Runtime Web.
-- Modelo aberto: Qwen2.5 0.5B Instruct, quantização Q4.
+- Modelos abertos selecionáveis: Qwen2.5 0.5B Instruct (mais leve) e Qwen2.5 1.5B Instruct (mais capaz), quantização Q4.
 - Prioriza WebGPU e tenta WASM como alternativa.
 - Histórico das conversas e memória personalizada salvos no armazenamento local do navegador.
 - Exportação e importação de backup JSON.
 - Controles de nova conversa e memória acessíveis também em telas pequenas.
 - Service worker para manter a estrutura básica do site disponível após uma primeira visita online.
-- Sem chamadas a APIs de modelos durante a conversa.
+- Pesquisa web gratuita no navegador: Wikipédia, Stack Overflow, GitHub e DuckDuckGo Instant Answer; pode ser acionada pelo botão ou automaticamente em perguntas sobre informações atuais/técnicas.\n- Fontes e links são apresentados para conferência; resultados externos são enviados como contexto ao modelo local.\n- Sem APIs pagas ou chamadas a serviços de inferência durante a conversa.
 
-## Primeiro uso
+## Pesquisa na internet\n\nUse **Pesquisar na internet** para buscar uma consulta explicitamente. Perguntas sobre versões, notícias, documentação, erros, GitHub, preços e informações atuais também tentam pesquisar automaticamente. A busca usa endpoints públicos gratuitos e depende de conexão, disponibilidade dos serviços e permissões CORS do navegador; não é um mecanismo de busca universal e alguns provedores podem falhar temporariamente. A IA continua executando localmente.\n\n## Escolha do modelo\n\nNo seletor superior, escolha Qwen2.5 0.5B para menor consumo ou 1.5B para respostas potencialmente melhores, com maior uso de memória e tempo de carga. A troca deve ser feita antes de carregar o modelo; para trocar depois, recarregue a página e escolha o outro modelo. Um modelo maior não garante qualidade equivalente a serviços de IA grandes.\n\n## Primeiro uso
 
 1. Abra o site em um navegador compatível.
 2. Toque em **Baixar e carregar modelo**.
@@ -44,7 +44,7 @@ O repositório está atualmente **público**. Isso permite publicar o site gratu
 ## Limitações conhecidas
 
 - Um modelo de 0.5B é compacto, mas tem qualidade e capacidade inferiores às IAs grandes hospedadas em servidores.
-- O desempenho depende do navegador, memória e suporte a WebGPU/WASM.
+- O desempenho depende do navegador, memória e suporte a WebGPU/WASM. O modelo 1.5B exige mais recursos que o 0.5B.
 - O GitHub Pages hospeda apenas os arquivos estáticos; ele não executa a IA.
 - A primeira carga não é offline: biblioteca e modelo precisam ser baixados.
 - O projeto ainda precisa ser validado em diferentes aparelhos e navegadores.
