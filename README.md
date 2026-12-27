@@ -1,67 +1,52 @@
 # BlackLizt
 
-Agente de IA local com interface web, memória e ferramentas de programação. Não usa API paga: as respostas são geradas por um modelo aberto executado pelo Ollama na sua própria máquina.
+**BlackLizt é uma interface de IA que executa o modelo no próprio navegador.** Não usa Ollama, servidor de inferência, chave de API ou cobrança por mensagem.
 
-## Iniciar no computador
+## Abrir o site
 
-Requisitos: Python 3.10+ e [Ollama](https://ollama.com/download).
+Depois que o workflow **Deploy BlackLizt to GitHub Pages** concluir a primeira publicação:
 
-1. Instale e abra o Ollama.
-2. Baixe um modelo (o padrão recomendado é Qwen 3 8B):
-   ```bash
-   ollama pull qwen3:8b
-   ```
-3. Na pasta do projeto, inicie a interface:
-   ```bash
-   python3 blacklizt_web.py
-   ```
-4. Abra **http://127.0.0.1:8000** no navegador.
+https://ct7-bx.github.io/BX-IA/
 
-O servidor local encaminha as mensagens ao Ollama em `127.0.0.1:11434`. Não é necessário habilitar CORS. Para trocar o modelo na interface, selecione um dos modelos instalados. Para instalar outro: `ollama pull nome-do-modelo`.
+Se o site ainda não abrir, confira a aba Actions e aguarde o workflow de publicação terminar.
 
-Windows:
-```powershell
-ollama pull qwen3:8b
-py blacklizt_web.py
-```
+## Como funciona
 
-Configuração opcional:
-- `BLACKLIZT_PORT`: porta da interface (padrão 8000).
-- `OLLAMA_BASE_URL`: endereço base do Ollama (padrão `http://127.0.0.1:11434`).
-- `BLACKLIZT_MODEL`: modelo padrão do agente de terminal (padrão `qwen3:8b`).
-- `OLLAMA_URL`: endpoint de chat do Ollama para o agente de terminal.
+- Interface estática publicada pelo GitHub Pages.
+- Inferência no dispositivo usando Transformers.js e ONNX Runtime Web.
+- Modelo aberto: Qwen2.5 0.5B Instruct, quantização Q4.
+- Prioriza WebGPU e tenta WASM como alternativa.
+- Histórico das conversas salvo no armazenamento local do navegador.
+- Sem chamadas a APIs de modelos durante a conversa.
 
-## Agente de terminal
+## Primeiro uso
 
-O modo terminal possui ferramentas para listar, ler e gravar arquivos, guardar memória, executar Python em Docker isolado e pesquisar na Wikipédia.
+1. Abra o site em um navegador compatível.
+2. Toque em **Baixar e carregar modelo**.
+3. Aguarde o download e a inicialização do modelo.
+4. Envie uma mensagem. A geração acontece no dispositivo.
 
-```bash
-python3 blacklizt_local.py
-```
+**Atenção ao tamanho:** os pesos Q4 publicados para este modelo ocupam aproximadamente 786 MB, além dos arquivos do runtime. É necessário ter conexão e espaço/memória disponíveis durante a primeira carga. Em celulares, especialmente aparelhos com pouca memória, o navegador pode não conseguir inicializar o modelo. WebGPU costuma ser mais rápido; WASM pode ser bem mais lento.
 
-Comandos: `/reset` limpa o histórico e `/exit` encerra. No modo interativo, gravações pedem confirmação. Para executar uma tarefa sem interação, defina `BLACKLIZT_TASK`.
+O navegador pode limpar o cache para liberar espaço. Portanto, não é possível prometer funcionamento offline permanente em todos os dispositivos. Depois que os arquivos estiverem armazenados em cache, o uso offline pode funcionar, desde que o navegador preserve esses dados e a página/runtime também estejam disponíveis.
 
-A ferramenta `run_python` requer Docker. O contêiner não tem rede e monta o repositório somente para leitura.
+## Privacidade
 
-## Automação no GitHub
+As mensagens são processadas pelo modelo no aparelho e o histórico fica no armazenamento local do navegador. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
 
-Abra uma Issue com título começando por `agente:`. O workflow verifica se a solicitação veio do proprietário, membro ou colaborador, executa Qwen 3 4B no runner e propõe alterações em uma Pull Request. Revise a PR antes de integrar.
+## Limitações conhecidas
 
-O GitHub Actions tem cotas e limites. A execução não é ilimitada e pode demorar para baixar o modelo. A automação depende de Actions habilitado no repositório.
+- Um modelo de 0.5B é compacto, mas tem qualidade e capacidade inferiores às IAs grandes hospedadas em servidores.
+- O desempenho depende do navegador, memória e suporte a WebGPU/WASM.
+- O GitHub Pages hospeda apenas os arquivos estáticos; ele não executa a IA.
+- A primeira carga não é offline: biblioteca e modelo precisam ser baixados.
+- O projeto ainda precisa ser validado em diferentes aparelhos e navegadores.
 
-## Testes
+## Desenvolvimento
 
-```bash
-python -m compileall -q blacklizt_local.py blacklizt_web.py tests
-python -m unittest discover -s tests -v
-```
+O repositório mantém também os protótipos anteriores em Python (blacklizt_local.py e blacklizt_web.py). A interface pública nova não depende deles.
 
-O workflow **BlackLizt checks** executa esses testes a cada push para `main` e em Pull Requests.
+Para validar os arquivos Python e a sintaxe JavaScript:
 
-## Privacidade e limites
-
-- A interface web escuta apenas em `127.0.0.1`; não fica exposta à rede por padrão.
-- O histórico da interface fica no armazenamento local do navegador.
-- As conversas são enviadas ao Ollama local para gerar respostas.
-- O agente pode errar. Revise alterações de código e Pull Requests.
-- O projeto não inclui uma API comercial nem promete uso ilimitado gratuito.
+    python -m compileall -q blacklizt_local.py blacklizt_web.py tests
+    python -m unittest discover -s tests -v
