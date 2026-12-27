@@ -49,6 +49,12 @@ O repositório está atualmente **público**. Isso permite publicar o site gratu
 - A primeira carga não é offline: biblioteca e modelo precisam ser baixados.
 - O projeto ainda precisa ser validado em diferentes aparelhos e navegadores.
 
+## Agente de código no GitHub
+
+O agente de código é acionado por uma Issue cujo título começa exatamente com `agente:`. Crie a Issue com a tarefa no corpo e acompanhe a execução em **Actions**. Comentários de OWNER, MEMBER e COLLABORATOR também entram no contexto. Ao concluir, o agente abre um Pull Request para revisão; `memory.md`, quando alterado, é atualizado diretamente na branch padrão.
+
+O workflow instala o Ollama e baixa `qwen3:4b` temporariamente no runner do GitHub Actions. Não exige chave de API de IA nem serviço pago de inferência. A interface do site continua independente do Ollama e roda no navegador. O agente de repositório usa o runtime local temporário do runner para executar o modelo.
+
 ## Desenvolvimento
 
 O repositório mantém também os protótipos anteriores em Python (blacklizt_local.py e blacklizt_web.py). A interface pública nova não depende deles.
