@@ -1,0 +1,98 @@
+name: Fix reload UX
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fix-reload-min.yml'
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ensure full index then patch UX
+        run: |
+          set -euo pipefail
+          if ! grep -q 'async function loadModel' index.html; then
+            git show 69ee15b159cb91525eefc2824b03dd6354bc4f15:index.html > index.html
+          fi
+          python3 <<'PY'
+          from pathlib import Path
+          p = Path('index.html')
+          t = p.read_text(encoding='utf-8')
+          if 'async function loadModel' not in t:
+              raise SystemExit('no loadModel')
+          # Flag after successful load
+          if "localStorage.setItem('blacklizt_model_ready_v1'" not in t:
+              t = t.replace(
+                  "say('setupTitle','BlackLizt está pronta');",
+                  "try{localStorage.setItem('blacklizt_model_ready_v1','1')}catch{}\nsay('setupTitle','BlackLizt está pronta');",
+                  1,
+              )
+          # Quiet re-load message when sending
+          t = t.replace(
+              "say('notice','Carregando o modelo para enviar sua mensagem…');await loadModel();",
+              "say('notice',localStorage.getItem('blacklizt_model_ready_v1')?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo antes de enviar…');await loadModel();",
+              1,
+          )
+          # Generation notice
+          t = t.replace(
+              "say('notice','BlackLizt está gerando no seu dispositivo…');",
+              "say('notice','Gerando resposta no seu dispositivo (sem novo download)…');",
+              1,
+          )
+          # Caption model clarity
+          t = t.replace(
+              "say('notice','Preparando leitura de imagem: '+p.status)",
+              "say('notice','Modelo de legenda (separado do chat): '+p.status)",
+              1,
+          )
+          # Boot hint if already downloaded
+          if "Modelo já baixado neste aparelho" not in t:
+              boot = (
+                  "if(localStorage.getItem('blacklizt_model_ready_v1')){"
+                  "say('setupTitle','Modelo já baixado neste aparelho');"
+                  "say('setupText','Não precisa baixar de novo. Toque em Carregar IA ou envie uma mensagem.');"
+                  "say('progressText','Cache local disponível.');$('bar').style.width='100%';"
+                  "$('startBtn').textContent='Usar modelo do cache';"
+                  "$('send').disabled=false;"
+                  "$('sideStatus').textContent='● Modelo em cache neste aparelho';"
+                  "say('notice','Modelo já baixado. Pode enviar mensagens.');$('notice').className='notice good'}"
+              )
+              t = t.replace(
+                  "if(chats.length)active=chats[0].id;else fresh();render();",
+                  "if(chats.length)active=chats[0].id;else fresh();render();" + boot,
+                  1,
+              )
+          t = t.replace("register('./sw.js?v=4'", "register('./sw.js?v=5'")
+          t = t.replace("register('./sw.js'", "register('./sw.js?v=5'")
+          p.write_text(t, encoding='utf-8')
+          assert 'Religando modelo do cache' in t or 'blacklizt_model_ready_v1' in t
+          print('ok', len(t))
+          PY
+      - name: SW v5
+        run: |
+          printf '%s\n' "const CACHE='blacklizt-shell-v5';" "const SHELL=['./','./index.html'];" "self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));" "self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));" "self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});" > sw.js
+      - name: Commit
+        run: |
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git add index.html sw.js
+          git diff --cached --quiet || git commit -m "UX: avoid false re-download messaging; mark model ready in cache"
+          git push || true
+      - uses: actions/configure-pages@v5
+      - name: Package
+        run: |
+          mkdir -p _site && cp index.html sw.js _site/
+          grep -q 'async function loadModel' _site/index.html
+          grep -q 'blacklizt_model_ready_v1' _site/index.html
+          wc -c _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
