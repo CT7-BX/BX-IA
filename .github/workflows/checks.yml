@@ -25,14 +25,16 @@ jobs:
         run: |
           python - <<'PY'
           import os, pathlib, re
-          html = pathlib.Path("index.html").read_text(encoding="utf-8")
-          match = re.search(r"<script[^>]*>(.*?)</script>", html, re.S)
-          if not match:
-              raise SystemExit("Script da interface não encontrado")
-          pathlib.Path(os.environ["RUNNER_TEMP"], "blacklizt-ui.mjs").write_text(match.group(1), encoding="utf-8")
+          for name in ("index.html", "admin.html"):
+              html = pathlib.Path(name).read_text(encoding="utf-8")
+              match = re.search(r"<script[^>]*>(.*?)</script>", html, re.S)
+              if not match:
+                  raise SystemExit(f"Script não encontrado em {name}")
+              pathlib.Path(os.environ["RUNNER_TEMP"], name + ".mjs").write_text(match.group(1), encoding="utf-8")
           pathlib.Path(os.environ["RUNNER_TEMP"], "web_search.mjs").write_text(pathlib.Path("web_search.js").read_text(encoding="utf-8"), encoding="utf-8")
           PY
-          node --check "$RUNNER_TEMP/blacklizt-ui.mjs"
+          node --check "$RUNNER_TEMP/index.html.mjs"
+          node --check "$RUNNER_TEMP/admin.html.mjs"
           node --check "$RUNNER_TEMP/web_search.mjs"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
