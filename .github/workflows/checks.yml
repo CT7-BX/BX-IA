@@ -15,7 +15,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Compile Python
         run: python -m compileall -q blacklizt_local.py blacklizt_web.py tests
+      - name: Validate interface JavaScript
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          html = pathlib.Path("index.html").read_text(encoding="utf-8")
+          match = re.search(r"<script>(.*?)</script>", html, re.S)
+          if not match:
+              raise SystemExit("Script da interface não encontrado")
+          pathlib.Path("$RUNNER_TEMP/blacklizt-ui.js").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check "$RUNNER_TEMP/blacklizt-ui.js"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
