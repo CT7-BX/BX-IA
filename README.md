@@ -1,74 +1,68 @@
 # BlackLizt
 
-**BlackLizt é uma interface de IA que executa o modelo no próprio navegador.** Não usa Ollama, servidor de inferência, chave de API ou cobrança por mensagem.
+IA de código aberto executada no navegador, sem chave de API paga. O modelo é baixado para o dispositivo e a geração ocorre localmente.
 
-## Abrir o site
+## Aplicativo
 
-Depois que o workflow **Deploy BlackLizt to GitHub Pages** concluir a primeira publicação:
+- Chat: https://ct7-bx.github.io/BX-IA/
+- Painel local Owner/Staff: https://ct7-bx.github.io/BX-IA/admin.html
+- Repositório: https://github.com/CT7-BX/BX-IA
 
-https://ct7-bx.github.io/BX-IA/
+## Capacidades atuais
 
-Se o site ainda não abrir, confira a aba Actions e aguarde o workflow de publicação terminar.
+- Modelos Qwen2.5 0.5B e 1.5B via Transformers.js.
+- WebGPU quando disponível e fallback WASM.
+- Pesquisa pública em Wikipédia, Stack Overflow, GitHub e DuckDuckGo Instant Answer.
+- Histórico e memória no armazenamento local do navegador.
+- Anexos de texto, imagens (descrição por modelo separado), PDF, DOCX e XLSX.
+- Exportação/importação de backup.
+- Limpeza de cache do modelo e reinstalação.
+- Painel local para ajustar modelo, tamanho de geração, temperatura, contexto e instruções do sistema.
+- Verificação de commits e atualização do service worker.
 
-## Como funciona
+## Painel Owner/Staff
 
-- Interface estática publicada pelo GitHub Pages.
-- Inferência no dispositivo usando Transformers.js e ONNX Runtime Web.
-- Modelos abertos selecionáveis: Qwen2.5 0.5B Instruct (mais leve) e Qwen2.5 1.5B Instruct (mais capaz), quantização Q4.
-- Prioriza WebGPU e tenta WASM como alternativa.
-- Histórico das conversas e memória personalizada salvos no armazenamento local do navegador.
-- Exportação e importação de backup JSON.
-- Controles de nova conversa e memória acessíveis também em telas pequenas.
-- Service worker para manter a estrutura básica do site disponível após uma primeira visita online.
-- Pesquisa web gratuita no navegador: Wikipédia, Stack Overflow, GitHub e DuckDuckGo Instant Answer; pode ser acionada pelo botão ou automaticamente em perguntas sobre informações atuais/técnicas.\n- Fontes e links são apresentados para conferência; resultados externos são enviados como contexto ao modelo local.\n- Sem APIs pagas ou chamadas a serviços de inferência durante a conversa.
+Abra `admin.html` pelo link acima. O painel ajusta as configurações guardadas no armazenamento local do mesmo navegador. As alterações são lidas pelo chat na próxima carga; recarregue a página principal para aplicar a troca de modelo.
 
-## Pesquisa na internet\n\nUse **Pesquisar na internet** para buscar uma consulta explicitamente. Perguntas sobre versões, notícias, documentação, erros, GitHub, preços e informações atuais também tentam pesquisar automaticamente. A busca usa endpoints públicos gratuitos e depende de conexão, disponibilidade dos serviços e permissões CORS do navegador; não é um mecanismo de busca universal e alguns provedores podem falhar temporariamente. A IA continua executando localmente.\n\n## Escolha do modelo\n\nNo seletor superior, escolha Qwen2.5 0.5B para menor consumo ou 1.5B para respostas potencialmente melhores, com maior uso de memória e tempo de carga. A troca deve ser feita antes de carregar o modelo; para trocar depois, recarregue a página e escolha o outro modelo. Um modelo maior não garante qualidade equivalente a serviços de IA grandes.\n\n## Primeiro uso
+**Limite de segurança importante:** GitHub Pages é hospedagem estática. O painel atual não autentica usuários, não cria permissões remotas e não deve guardar senhas, tokens ou segredos. Qualquer pessoa que conheça a URL pode abrir a página, e as configurações ficam apenas naquele navegador. Um painel real de Owner/Staff, com contas e funções separadas, exige backend com autenticação e autorização no servidor.
 
-1. Abra o site em um navegador compatível.
-2. Toque em **Baixar e carregar modelo**.
-3. Aguarde o download e a inicialização do modelo.
-4. Envie uma mensagem. A geração acontece no dispositivo.
+## Tamanho das respostas
 
-**Atenção ao tamanho:** os pesos Q4 publicados para este modelo ocupam aproximadamente 786 MB, além dos arquivos do runtime. É necessário ter conexão e espaço/memória disponíveis durante a primeira carga. Em celulares, especialmente aparelhos com pouca memória, o navegador pode não conseguir inicializar o modelo. WebGPU costuma ser mais rápido; WASM pode ser bem mais lento.
+O limite fixo anterior de 384 tokens foi removido. O padrão agora é 1024 tokens, ajustável no painel até 8192. Isso não significa geração ilimitada: cada modelo tem uma janela de contexto e o navegador tem memória finita. Aumentar o tamanho pode deixar o aparelho lento, consumir muita memória ou interromper a geração. O modelo local também pode ter menor qualidade de raciocínio que modelos grandes hospedados.
 
-O navegador pode limpar o cache para liberar espaço. Portanto, não é possível prometer funcionamento offline permanente em todos os dispositivos. Depois que os arquivos estiverem armazenados em cache, o uso offline pode funcionar, desde que o navegador preserve esses dados e a página/runtime também estejam disponíveis.
+O painel permite ajustar:
+- modelo local;
+- tamanho máximo da geração;
+- temperatura;
+- quantidade de mensagens anteriores no contexto;
+- instruções permanentes do sistema.
+
+## Atualizações e autonomia
+
+O aplicativo verifica atualizações do service worker e o painel consulta o último commit da branch principal. O agente pode receber tarefas por Issues com título iniciado por `agente:` e preparar mudanças no repositório.
+
+**As atualizações de código não são aplicadas sem revisão.** O fluxo recomendado é: agente propõe mudança → testes automáticos → revisão do proprietário → publicação pelo GitHub Actions. Isso reduz o risco de uma alteração defeituosa ou instrução maliciosa quebrar a IA. O painel pode atualizar os arquivos publicados, mas não dá ao modelo permissão irrestrita para reescrever e publicar a si próprio.
+
+## Primeira utilização
+
+1. Abra o chat em um navegador compatível.
+2. Escolha o modelo e toque em **Baixar e carregar modelo**.
+3. Aguarde o download inicial dos pesos e do runtime.
+4. Envie uma mensagem.
+
+A primeira carga exige internet e espaço livre. O cache pode ser removido pelo navegador; nesse caso, use **Limpar cache / reinstalar**. A velocidade depende do dispositivo, do navegador e de WebGPU/WASM.
 
 ## Privacidade
 
-As mensagens, arquivos de texto e imagens são processados localmente no aparelho. Imagens passam por um modelo adicional de legenda visual; isso fornece uma descrição textual, não uma compreensão visual completa. PDFs, documentos Office e arquivos binários ainda não têm extração de conteúdo. As mensagens são processadas pelo modelo no aparelho e o histórico/memória ficam no armazenamento local do navegador. O botão **Exportar** baixa um backup JSON das conversas e da memória. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
+As conversas e a memória ficam no armazenamento local do navegador. As pesquisas enviam a consulta a serviços públicos de pesquisa. Na primeira execução, o runtime e os pesos do modelo são baixados de distribuidores externos. Não há servidor próprio de inferência nem cobrança por mensagem.
 
-## Visibilidade do repositório
+## Testes
 
-O repositório está atualmente **público**. Isso permite publicar o site gratuitamente no GitHub Pages em uma conta pessoal gratuita. O código-fonte e os arquivos do projeto ficam visíveis para qualquer pessoa; conversas e memória não são enviadas ao GitHub, pois ficam no navegador. Para manter o repositório privado e continuar usando GitHub Pages, pode ser necessário um plano GitHub que ofereça Pages para repositórios privados.
-
-## Limitações conhecidas
-
-- Um modelo de 0.5B é compacto, mas tem qualidade e capacidade inferiores às IAs grandes hospedadas em servidores.
-- O desempenho depende do navegador, memória e suporte a WebGPU/WASM. O modelo 1.5B exige mais recursos que o 0.5B.
-- O GitHub Pages hospeda apenas os arquivos estáticos; ele não executa a IA.
-- A primeira carga não é offline: biblioteca e modelo precisam ser baixados.
-- O projeto ainda precisa ser validado em diferentes aparelhos e navegadores.
-
-## Agente de código no GitHub
-
-O agente de código é acionado por uma Issue cujo título começa exatamente com `agente:`. Crie a Issue com a tarefa no corpo e acompanhe a execução em **Actions**. Comentários de OWNER, MEMBER e COLLABORATOR também entram no contexto. Ao concluir, o agente abre um Pull Request para revisão; `memory.md`, quando alterado, é atualizado diretamente na branch padrão.
-
-O workflow instala o Ollama e baixa `qwen3:4b` temporariamente no runner do GitHub Actions. Não exige chave de API de IA nem serviço pago de inferência. A interface do site continua independente do Ollama e roda no navegador. O agente de repositório usa o runtime local temporário do runner para executar o modelo.
+O workflow **BlackLizt checks** valida sintaxe Python/JavaScript e executa os testes unitários. O workflow **Deploy BlackLizt to GitHub Pages** publica os arquivos estáticos. A aprovação dos testes não substitui a validação manual em cada aparelho.
 
 ## Desenvolvimento
 
-O repositório mantém também os protótipos anteriores em Python (blacklizt_local.py e blacklizt_web.py). A interface pública nova não depende deles.
-
-Para validar os arquivos Python e a sintaxe JavaScript:
-
-    python -m compileall -q blacklizt_local.py blacklizt_web.py tests
-    python -m unittest discover -s tests -v
-
-
-## Limpar cache e reinstalar o modelo
-
-Use **Limpar cache / reinstalar** no cabeçalho para remover caches locais do Transformers.js (quando identificados pelo navegador) e invalidar o marcador local de modelo instalado. Conversas e memória são preservadas. Depois toque em **Baixar e carregar modelo** para baixar os pesos novamente. O botão não apaga o cache do site nem os dados das conversas. A disponibilidade do armazenamento depende do navegador e do espaço livre.
-
-## Desempenho
-
-A geração usa um limite padrão de 384 tokens e um histórico recente menor para reduzir latência e consumo de memória. Respostas mais curtas tendem a ser mais rápidas; para tarefas extensas, peça continuação ou detalhe adicional. Modelos maiores exigem mais memória e podem ser mais lentos.
+```bash
+python -m compileall -q blacklizt_local.py blacklizt_web.py tests
+python -m unittest discover -s tests -v
+```
