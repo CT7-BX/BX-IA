@@ -17,7 +17,8 @@ Se o site ainda não abrir, confira a aba Actions e aguarde o workflow de public
 - Modelo aberto: Qwen2.5 0.5B Instruct, quantização Q4.
 - Prioriza WebGPU e tenta WASM como alternativa.
 - Histórico das conversas e memória personalizada salvos no armazenamento local do navegador.
-- Exportação de backup em JSON.
+- Exportação e importação de backup JSON.
+- Controles de nova conversa e memória acessíveis também em telas pequenas.
 - Service worker para manter a estrutura básica do site disponível após uma primeira visita online.
 - Sem chamadas a APIs de modelos durante a conversa.
 
