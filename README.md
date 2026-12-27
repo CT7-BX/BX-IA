@@ -63,3 +63,12 @@ Para validar os arquivos Python e a sintaxe JavaScript:
 
     python -m compileall -q blacklizt_local.py blacklizt_web.py tests
     python -m unittest discover -s tests -v
+
+
+## Limpar cache e reinstalar o modelo
+
+Use **Limpar cache / reinstalar** no cabeçalho para remover caches locais do Transformers.js (quando identificados pelo navegador) e invalidar o marcador local de modelo instalado. Conversas e memória são preservadas. Depois toque em **Baixar e carregar modelo** para baixar os pesos novamente. O botão não apaga o cache do site nem os dados das conversas. A disponibilidade do armazenamento depende do navegador e do espaço livre.
+
+## Desempenho
+
+A geração usa um limite padrão de 384 tokens e um histórico recente menor para reduzir latência e consumo de memória. Respostas mais curtas tendem a ser mais rápidas; para tarefas extensas, peça continuação ou detalhe adicional. Modelos maiores exigem mais memória e podem ser mais lentos.
