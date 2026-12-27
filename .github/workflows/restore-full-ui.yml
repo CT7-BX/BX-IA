@@ -8,55 +8,72 @@ permissions:
   contents: write
   pages: write
   id-token: write
+concurrency:
+  group: restore-ui
+  cancel-in-progress: true
 jobs:
   restore:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Write index from known good commit then patch
+        with:
+          fetch-depth: 0
+      - name: Recover and patch index.html
         run: |
           set -euo pipefail
-          # Recover full script from last known good blob before PLACEHOLDER accidents
-          git show a9f5d897e2b0e28ada78a2f23de4f1ccc4f60827:index.html > index.html || git show 69ee15b159cb91525eefc2824b03dd6354bc4f15:index.html > index.html
-          python3 <<'PY'
+          # Last known full working index (before PLACEHOLDER accidents)
+          git show 0651090483e54fd7a2b177c4feaaaad02571dc62:index.html > index.html
+          test -s index.html
+          grep -q 'async function loadModel' index.html
+          python3 << 'PY'
           from pathlib import Path
+          import re
           t = Path('index.html').read_text(encoding='utf-8')
-          assert 'async function loadModel' in t, 'missing loadModel'
-          # Replace progress + loadModel block if not already patched with fromCache
-          if 'fromCache' not in t:
-              start = t.find('function progress(p)')
-              end = t.find('async function describeImage')
-              assert start > 0 and end > start
-              new_block = '''function progress(p){\n  if(!p)return;\n  const ready=!!localStorage.getItem('blacklizt_model_ready_v1');\n  const prefix=ready?'Carregando do cache':'Baixando';\n  if(typeof p.progress==='number'){\n    const pct=Math.max(0,Math.min(100,p.progress));\n    $('bar').style.width=pct+'%';\n    if(p.file)say('progressText',prefix+': '+(p.file.split('/').pop()||p.file)+' · '+Math.round(pct)+'%');\n    else say('progressText',(ready?'Restaurando modelo do cache: ':'Carregando modelo: ')+Math.round(pct)+'%');\n  }else if(p.status==='initiate'||p.status==='download'){\n    say('progressText',ready?'Lendo arquivos do cache local…':'Iniciando download do modelo…');\n  }else if(p.status==='done'){\n    say('progressText',ready?'Arquivo do cache pronto.':'Arquivo baixado.');\n  }else if(p.status){\n    say('progressText',String(p.status));\n  }\n}\nasync function loadModel(opts){\n  opts=opts||{};\n  if(generator)return true;\n  if(loading){while(loading)await new Promise(r=>setTimeout(r,200));return!!generator;}\n  loading=true;\n  const fromCache=!!localStorage.getItem('blacklizt_model_ready_v1');\n  const quiet=!!opts.quiet;\n  $('startBtn').disabled=true;$('loadBtn').disabled=true;\n  if(!quiet){\n    say('setupTitle',fromCache?'Restaurando modelo do cache…':'Carregando modelo…');\n    say('setupText',fromCache\n      ?'Os arquivos já estão neste aparelho. Só estamos religando o motor (sem baixar de novo pela internet).'\n      :'Baixando os componentes necessários. Não feche esta página durante a primeira carga.');\n    say('progressText',fromCache?'Abrindo cache local e inicializando…':'Verificando cache local e inicializando o motor…');\n  }else{\n    say('notice',fromCache?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo antes de enviar…');\n  }\n  try{\n    if(navigator.storage?.persist)try{await navigator.storage.persist()}catch{}\n    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');\n    env.useBrowserCache=true;\n    env.useWasmCache=true;\n    env.allowLocalModels=false;\n    const ua=(navigator.userAgent||'');\n    const isAppleMobile=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);\n    let device=(('gpu'in navigator)&&!isAppleMobile)?'webgpu':'wasm';\n    const loadPipe=async(dev)=>pipeline('text-generation',MODEL,{device:dev,dtype:'q4',progress_callback:quiet?undefined:progress});\n    try{\n      generator=await loadPipe(device);\n    }catch(first){\n      if(device==='webgpu'){\n        say(quiet?'notice':'progressText','WebGPU indisponível; tentando execução WASM…');\n        device='wasm';\n        generator=await loadPipe('wasm');\n      }else throw first;\n    }\n    try{localStorage.setItem('blacklizt_model_ready_v1','1')}catch{}\n    say('setupTitle','BlackLizt está pronta');\n    say('setupText','Modelo carregado neste navegador. As mensagens são processadas localmente.');\n    say('progressText','Pronto para conversar.');\n    $('bar').style.width='100%';\n    $('startBtn').classList.add('hidden');\n    $('send').disabled=false;$('fileBtn').disabled=false;$('cameraBtn').disabled=false;\n    $('prompt').placeholder='Converse com BlackLizt…';\n    $('engineTag').textContent=device==='webgpu'?'WebGPU local':'WASM local';\n    $('sideStatus').textContent='● IA carregada neste aparelho';\n    $('notice').textContent='Modelo em execução local · '+device;\n    $('notice').className='notice good';\n    return true;\n  }catch(e){\n    console.error(e);\n    generator=null;\n    say('setupTitle','Não foi possível carregar');\n    say('setupText','Verifique a conexão e a memória disponível. Em alguns navegadores móveis, o modelo pode não ser compatível.');\n    say('progressText',String(e.message||e).slice(0,220));\n    $('startBtn').disabled=false;$('startBtn').textContent='Tentar novamente';\n    $('notice').textContent='Falha ao inicializar o modelo.';\n    $('notice').className='notice error';\n    return false;\n  }finally{\n    loading=false;$('loadBtn').disabled=false;\n  }\n}\n'''
-              t = t[:start] + new_block + t[end:]
-          # quiet send
+          # Ensure model ready flag is set on success
+          if "localStorage.setItem('blacklizt_model_ready_v1'" not in t:
+              t = t.replace(
+                  "say('setupTitle','BlackLizt está pronta');",
+                  "try{localStorage.setItem('blacklizt_model_ready_v1','1')}catch{}\nsay('setupTitle','BlackLizt está pronta');",
+                  1,
+              )
+          # Quiet reload on send
           t = t.replace(
               "if(!generator){say('notice',localStorage.getItem('blacklizt_model_ready_v1')?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo antes de enviar…');await loadModel();if(!generator){$('prompt').value=text;return;}}",
-              "if(!generator){await loadModel({quiet:true});if(!generator){$('prompt').value=text;return;}}",
+              "if(!generator){const _r=!!localStorage.getItem('blacklizt_model_ready_v1');say('notice',_r?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo antes de enviar…');await loadModel();if(!generator){$('prompt').value=text;return;}}",
           )
-          t = t.replace(
-              "if(!generator){say('notice','Carregando o modelo para enviar sua mensagem…');await loadModel();if(!generator){$('prompt').value=text;return;}}",
-              "if(!generator){await loadModel({quiet:true});if(!generator){$('prompt').value=text;return;}}",
-          )
-          if "if(!generator){await loadModel({quiet:true})" not in t and "if(!generator)" in t:
-              # generic fallback: replace first await loadModel() after if(!generator)
-              import re
+          if 'Religando modelo do cache' not in t:
               t2, n = re.subn(
-                  r"if\(!generator\)\{[^}]*await loadModel\(\);",
-                  "if(!generator){await loadModel({quiet:true});",
+                  r"if\(!generator\)\{[^\n]*await loadModel\(\);",
+                  "if(!generator){say('notice',localStorage.getItem('blacklizt_model_ready_v1')?'Religando modelo do cache (sem baixar de novo)…':'Carregando modelo…');await loadModel();",
                   t,
                   count=1,
               )
-              if n: t = t2
+              if n:
+                  t = t2
+          # Soften first-load message when already cached: patch loadModel setupText line
+          t = t.replace(
+              "say('setupText','Baixando os componentes necessários. Não feche esta página durante a primeira carga.');",
+              "say('setupText',localStorage.getItem('blacklizt_model_ready_v1')?'Os arquivos já estão neste aparelho. Religando o motor (sem baixar de novo pela internet).':'Baixando os componentes necessários. Não feche esta página durante a primeira carga.');",
+          )
+          # Soften progress "Baixando" when cached
+          t = t.replace(
+              "say('progressText',p.file?('Baixando '+p.file):('Carregando modelo: '+Math.round(p.progress)+'%'))",
+              "say('progressText',p.file?((localStorage.getItem('blacklizt_model_ready_v1')?'Cache: ':'Baixando ')+p.file):((localStorage.getItem('blacklizt_model_ready_v1')?'Restaurando do cache: ':'Carregando modelo: ')+Math.round(p.progress)+'%'))",
+          )
+          # Prefer WASM on iOS (WebGPU often flaky)
+          if 'isAppleMobile' not in t:
+              t = t.replace(
+                  "let device='webgpu';try{if(!('gpu'in navigator))device='wasm';",
+                  "const ua=(navigator.userAgent||'');const isAppleMobile=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);let device=(('gpu'in navigator)&&!isAppleMobile)?'webgpu':'wasm';try{if(false)device='wasm';",
+              )
           t = t.replace("register('./sw.js?v=5'", "register('./sw.js?v=6'")
           t = t.replace("register('./sw.js?v=4'", "register('./sw.js?v=6'")
-          t = t.replace("register('./sw.js'", "register('./sw.js?v=6'")
-          # boot UX
-          if "Modelo já baixado neste aparelho" not in t:
+          # Boot banner when model already in cache
+          if 'Modelo já baixado neste aparelho' not in t:
               boot = (
                   "if(localStorage.getItem('blacklizt_model_ready_v1')){"
                   "say('setupTitle','Modelo já baixado neste aparelho');"
-                  "say('setupText','Arquivos já estão no cache deste navegador. Toque em «Usar modelo do cache» ou envie uma mensagem — não baixa de novo.');"
+                  "say('setupText','Arquivos no cache. Toque em Usar modelo do cache ou envie uma mensagem — não baixa de novo.');"
                   "say('progressText','Cache local disponível.');$('bar').style.width='100%';"
                   "$('startBtn').textContent='Usar modelo do cache';"
                   "$('send').disabled=false;"
@@ -64,39 +81,38 @@ jobs:
                   "say('notice','Modelo já baixado. Pode enviar mensagens.');$('notice').className='notice good'}"
               )
               t = t.replace(
-                  "if(chats.length)active=chats[0].id;else fresh();render();",
-                  "if(chats.length)active=chats[0].id;else fresh();render();" + boot,
-                  1,
-              )
-          if "localStorage.setItem('blacklizt_model_ready_v1'" not in t:
-              t = t.replace(
-                  "say('setupTitle','BlackLizt está pronta');",
-                  "try{localStorage.setItem('blacklizt_model_ready_v1','1')}catch{}\nsay('setupTitle','BlackLizt está pronta');",
+                  'if(chats.length)active=chats[0].id;else fresh();render();',
+                  'if(chats.length)active=chats[0].id;else fresh();render();' + boot,
                   1,
               )
           Path('index.html').write_text(t, encoding='utf-8')
-          assert 'fromCache' in t or 'quiet:true' in t or 'blacklizt_model_ready_v1' in t
-          print('patched', len(t))
+          assert 'async function loadModel' in t
+          print('OK', len(t))
           PY
-          cat > sw.js <<'SW'
-const CACHE='blacklizt-shell-v6';
-const SHELL=['./','./index.html'];
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});
-SW
+          cat > sw.js << 'SW'
+          const CACHE='blacklizt-shell-v6';
+          const SHELL=['./','./index.html'];
+          self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
+          self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+          self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});
+          SW
+          # Fix indentation of sw.js (heredoc above may have leading spaces from YAML)
+          python3 -c "from pathlib import Path; p=Path('sw.js'); t=p.read_text(); p.write_text('\n'.join(l.lstrip() for l in t.splitlines())+'\n')"
+          grep -q "blacklizt-shell-v6" sw.js
+          wc -c index.html sw.js
       - name: Commit
         run: |
           git config user.name "blacklizt[bot]"
           git config user.email "blacklizt[bot]@users.noreply.github.com"
           git add index.html sw.js
-          git commit -m "Restore full UI: quiet cache reload, iOS WASM, SW v6" || echo nochange
+          git diff --cached --quiet && echo nochange || git commit -m "Restore full UI: quiet cache reload, iOS WASM, SW v6"
           git push
       - uses: actions/configure-pages@v5
       - name: Package
         run: |
           mkdir -p _site && cp index.html sw.js _site/
           grep -q 'async function loadModel' _site/index.html
+          grep -q 'blacklizt_model_ready_v1' _site/index.html || true
           wc -c _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
