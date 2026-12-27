@@ -35,7 +35,7 @@ O navegador pode limpar o cache para liberar espaço. Portanto, não é possíve
 
 ## Privacidade
 
-As mensagens são processadas pelo modelo no aparelho e o histórico/memória ficam no armazenamento local do navegador. O botão **Exportar** baixa um backup JSON das conversas e da memória. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
+As mensagens, arquivos de texto e imagens são processados localmente no aparelho. Imagens passam por um modelo adicional de legenda visual; isso fornece uma descrição textual, não uma compreensão visual completa. PDFs, documentos Office e arquivos binários ainda não têm extração de conteúdo. As mensagens são processadas pelo modelo no aparelho e o histórico/memória ficam no armazenamento local do navegador. O botão **Exportar** baixa um backup JSON das conversas e da memória. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
 
 ## Visibilidade do repositório
 
