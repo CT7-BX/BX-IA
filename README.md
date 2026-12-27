@@ -16,7 +16,9 @@ Se o site ainda não abrir, confira a aba Actions e aguarde o workflow de public
 - Inferência no dispositivo usando Transformers.js e ONNX Runtime Web.
 - Modelo aberto: Qwen2.5 0.5B Instruct, quantização Q4.
 - Prioriza WebGPU e tenta WASM como alternativa.
-- Histórico das conversas salvo no armazenamento local do navegador.
+- Histórico das conversas e memória personalizada salvos no armazenamento local do navegador.
+- Exportação de backup em JSON.
+- Service worker para manter a estrutura básica do site disponível após uma primeira visita online.
 - Sem chamadas a APIs de modelos durante a conversa.
 
 ## Primeiro uso
@@ -32,7 +34,11 @@ O navegador pode limpar o cache para liberar espaço. Portanto, não é possíve
 
 ## Privacidade
 
-As mensagens são processadas pelo modelo no aparelho e o histórico fica no armazenamento local do navegador. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
+As mensagens são processadas pelo modelo no aparelho e o histórico/memória ficam no armazenamento local do navegador. O botão **Exportar** baixa um backup JSON das conversas e da memória. Na primeira carga, o navegador baixa a biblioteca do Transformers.js e os arquivos do modelo a partir dos respectivos distribuidores. Não há backend próprio recebendo o conteúdo das conversas.
+
+## Visibilidade do repositório
+
+O repositório está atualmente **público**. Isso permite publicar o site gratuitamente no GitHub Pages em uma conta pessoal gratuita. O código-fonte e os arquivos do projeto ficam visíveis para qualquer pessoa; conversas e memória não são enviadas ao GitHub, pois ficam no navegador. Para manter o repositório privado e continuar usando GitHub Pages, pode ser necessário um plano GitHub que ofereça Pages para repositórios privados.
 
 ## Limitações conhecidas
 
