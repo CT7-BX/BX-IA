@@ -19,7 +19,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site
-          cp index.html sw.js web_search.js admin.html _site/
+          cp index.html sw.js web_search.js admin.html blacklizt_diagnostics.js _site/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static site
