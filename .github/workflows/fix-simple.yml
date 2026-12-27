@@ -1,0 +1,80 @@
+name: Fix double download
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fix-simple.yml'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Patch
+        run: |
+          set -euo pipefail
+          if ! grep -q 'async function loadModel' index.html; then
+            git show a6ef92cb286900b633096ec5ce25d79b3eeff1ce:index.html > index.html
+          fi
+          python3 -c '
+from pathlib import Path
+t = Path("index.html").read_text(encoding="utf-8")
+assert "async function loadModel" in t
+t = t.replace("@huggingface/transformers@3.7.2", "@huggingface/transformers@4.3.2")
+old = "generator=await pipeline('\''text-generation'\'',MODEL,{device,dtype:'\''q4'\'',progress_callback:progress});"
+new = "const _opts={device,dtype:'\''q4'\''};if(!localStorage.getItem('\''blacklizt_model_ready_v1'\''))_opts.progress_callback=progress;generator=await pipeline('\''text-generation'\'',MODEL,_opts);"
+if old in t:
+    t = t.replace(old, new, 1)
+    print("patched main pipeline")
+else:
+    print("main pipeline pattern not found, trying alt")
+    idx = t.find("async function loadModel")
+    idx2 = t.find("async function describeImage")
+    chunk = t[idx:idx2]
+    if "progress_callback:progress" in chunk and "if(!localStorage" not in chunk:
+        chunk2 = chunk.replace(
+            "{device,dtype:'\''q4'\'',progress_callback:progress}",
+            "{device,dtype:'\''q4'\'' ,...(localStorage.getItem('\''blacklizt_model_ready_v1'\'')?{}:{progress_callback:progress})}",
+            1
+        )
+        chunk2 = chunk2.replace(
+            "{device:'\''wasm'\'',dtype:'\''q4'\'',progress_callback:progress}",
+            "{device:'\''wasm'\'',dtype:'\''q4'\'' ,...(localStorage.getItem('\''blacklizt_model_ready_v1'\'')?{}:{progress_callback:progress})}",
+            1
+        )
+        t = t[:idx] + chunk2 + t[idx2:]
+        print("patched via chunk")
+    else:
+        print("already patched or different shape")
+t = t.replace("register('\''./sw.js?v=6'\'')", "register('\''./sw.js?v=7'\'')")
+t = t.replace("register('\''./sw.js?v=5'\'')", "register('\''./sw.js?v=7'\'')")
+Path("index.html").write_text(t, encoding="utf-8")
+print("size", len(t))
+print("4.3.2", "4.3.2" in t)
+print("conditional", "blacklizt_model_ready_v1" in t and "progress_callback" in t)
+'
+          printf '%s\n' \
+"const CACHE='blacklizt-shell-v7';" \
+"const SHELL=['./','./index.html'];" \
+"self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));" \
+"self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('blacklizt-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));" \
+"self.addEventListener('fetch',event=>{const request=event.request;const url=new URL(request.url);if(request.method!=='GET'||url.origin!==self.location.origin)return;event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}return response;}).catch(()=>caches.match(request).then(response=>response||caches.match('./index.html'))));});" \
+> sw.js
+      - name: Commit
+        run: |
+          git config user.name "blacklizt[bot]"
+          git config user.email "blacklizt[bot]@users.noreply.github.com"
+          git add index.html sw.js
+          git commit -m "Fix: conditional progress_callback to stop double download; transformers 4.3.2; SW v7" || echo nochange
+          git push
+      - uses: actions/configure-pages@v5
+      - run: mkdir -p _site && cp index.html sw.js _site/ && grep -q '4.3.2' _site/index.html && wc -c _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
